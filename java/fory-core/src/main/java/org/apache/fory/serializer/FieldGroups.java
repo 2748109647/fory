@@ -103,24 +103,29 @@ public class FieldGroups {
       }
     }
     Map<Descriptor, SerializationFieldInfo> fieldInfos = new IdentityHashMap<>();
+    Map<TypeInfo, TypeInfo> fieldTypeInfos = new IdentityHashMap<>();
     SerializationFieldInfo[] allBuildIn =
         new SerializationFieldInfo[primitives.size() + boxed.size() + regularBuildIn.size()];
     int cnt = 0;
     for (Descriptor d : primitives) {
-      allBuildIn[cnt++] = buildFieldInfo(typeResolver, d, FieldCodecCategory.BUILD_IN, fieldInfos);
+      allBuildIn[cnt++] =
+          buildFieldInfo(typeResolver, d, FieldCodecCategory.BUILD_IN, fieldInfos, fieldTypeInfos);
     }
     for (Descriptor d : boxed) {
-      allBuildIn[cnt++] = buildFieldInfo(typeResolver, d, FieldCodecCategory.BUILD_IN, fieldInfos);
+      allBuildIn[cnt++] =
+          buildFieldInfo(typeResolver, d, FieldCodecCategory.BUILD_IN, fieldInfos, fieldTypeInfos);
     }
     for (Descriptor d : regularBuildIn) {
-      allBuildIn[cnt++] = buildFieldInfo(typeResolver, d, FieldCodecCategory.BUILD_IN, fieldInfos);
+      allBuildIn[cnt++] =
+          buildFieldInfo(typeResolver, d, FieldCodecCategory.BUILD_IN, fieldInfos, fieldTypeInfos);
     }
     cnt = 0;
     SerializationFieldInfo[] otherFields =
         new SerializationFieldInfo[grouper.getOtherDescriptors().size()];
     for (Descriptor descriptor : grouper.getOtherDescriptors()) {
       SerializationFieldInfo genericTypeField =
-          buildFieldInfo(typeResolver, descriptor, FieldCodecCategory.OTHER, fieldInfos);
+          buildFieldInfo(
+              typeResolver, descriptor, FieldCodecCategory.OTHER, fieldInfos, fieldTypeInfos);
       otherFields[cnt++] = genericTypeField;
     }
     cnt = 0;
@@ -130,11 +135,11 @@ public class FieldGroups {
         new SerializationFieldInfo[collections.size() + maps.size()];
     for (Descriptor d : collections) {
       containerFields[cnt++] =
-          buildFieldInfo(typeResolver, d, FieldCodecCategory.CONTAINER, fieldInfos);
+          buildFieldInfo(typeResolver, d, FieldCodecCategory.CONTAINER, fieldInfos, fieldTypeInfos);
     }
     for (Descriptor d : maps) {
       containerFields[cnt++] =
-          buildFieldInfo(typeResolver, d, FieldCodecCategory.CONTAINER, fieldInfos);
+          buildFieldInfo(typeResolver, d, FieldCodecCategory.CONTAINER, fieldInfos, fieldTypeInfos);
     }
     SerializationFieldInfo[] allFields = new SerializationFieldInfo[grouper.getNumDescriptors()];
     cnt = 0;
@@ -152,9 +157,10 @@ public class FieldGroups {
       TypeResolver typeResolver,
       Descriptor descriptor,
       FieldCodecCategory codecCategory,
-      Map<Descriptor, SerializationFieldInfo> fieldInfos) {
+      Map<Descriptor, SerializationFieldInfo> fieldInfos,
+      Map<TypeInfo, TypeInfo> fieldTypeInfos) {
     SerializationFieldInfo fieldInfo =
-        new SerializationFieldInfo(typeResolver, descriptor, codecCategory);
+        new SerializationFieldInfo(typeResolver, descriptor, codecCategory, fieldTypeInfos);
     fieldInfos.put(descriptor, fieldInfo);
     return fieldInfo;
   }
@@ -197,10 +203,18 @@ public class FieldGroups {
     final boolean requiresFieldValueTypeCheck;
 
     public SerializationFieldInfo(TypeResolver resolver, Descriptor d) {
-      this(resolver, d, FieldCodecCategory.OTHER);
+      this(resolver, d, FieldCodecCategory.OTHER, new IdentityHashMap<>());
     }
 
     SerializationFieldInfo(TypeResolver resolver, Descriptor d, FieldCodecCategory codecCategory) {
+      this(resolver, d, codecCategory, new IdentityHashMap<>());
+    }
+
+    SerializationFieldInfo(
+        TypeResolver resolver,
+        Descriptor d,
+        FieldCodecCategory codecCategory,
+        Map<TypeInfo, TypeInfo> fieldTypeInfos) {
       this.descriptor = d;
       this.codecCategory = codecCategory;
       this.type = descriptor.getRawType();
@@ -212,16 +226,23 @@ public class FieldGroups {
       boolean primitiveListCollection =
           TypeUtils.isPrimitiveListClass(typeRef.getRawType())
               && resolver.isCollectionDescriptor(d);
-      // invoke `copy` to avoid ObjectSerializer construct clear serializer by `clearSerializer`.
+      // Keep a field-specific replacement serializer off the resolver's canonical TypeInfo.
       if (resolver.isMonomorphic(descriptor)) {
-        typeInfo = resolver.getTypeInfo(typeRef.getRawType());
+        TypeInfo resolvedTypeInfo = resolver.getTypeInfo(typeRef.getRawType());
         if (!resolver.isShareMeta()
             && !resolver.isCompatible()
-            && typeInfo.getSerializer() instanceof ReplaceResolveSerializer) {
-          // overwrite replace resolve serializer for final field
-          typeInfo.setSerializer(
-              new FinalFieldReplaceResolveSerializer(resolver, typeInfo.getType()));
+            && resolvedTypeInfo.getSerializer() instanceof ReplaceResolveSerializer) {
+          // Fields sharing this declared type share one local serializer without changing root use.
+          TypeInfo fieldTypeInfo = fieldTypeInfos.get(resolvedTypeInfo);
+          if (fieldTypeInfo == null) {
+            fieldTypeInfo =
+                resolvedTypeInfo.copyWithSerializer(
+                    new FinalFieldReplaceResolveSerializer(resolver, resolvedTypeInfo.getType()));
+            fieldTypeInfos.put(resolvedTypeInfo, fieldTypeInfo);
+          }
+          resolvedTypeInfo = fieldTypeInfo;
         }
+        typeInfo = resolvedTypeInfo;
       } else {
         typeInfo = null;
       }

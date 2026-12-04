@@ -22,6 +22,7 @@ package org.apache.fory.resolver;
 import static org.apache.fory.meta.Encoders.PACKAGE_DECODER;
 import static org.apache.fory.meta.Encoders.TYPE_NAME_DECODER;
 
+import org.apache.fory.annotation.Internal;
 import org.apache.fory.collection.Tuple2;
 import org.apache.fory.meta.EncodedMetaString;
 import org.apache.fory.meta.Encoders;
@@ -222,6 +223,18 @@ public class TypeInfo {
       return this;
     }
     return new TypeInfo(type, namespace, typeName, serializer, typeId, userTypeId, identityKind);
+  }
+
+  /** Returns a metadata-equivalent TypeInfo with a serializer scoped to a declared field. */
+  @Internal
+  public TypeInfo copyWithSerializer(Serializer<?> serializer) {
+    TypeInfo copy =
+        new TypeInfo(type, namespace, typeName, serializer, typeId, userTypeId, identityKind);
+    copy.typeDef = typeDef;
+    copy.localHeaderHash = localHeaderHash;
+    copy.needToWriteTypeDef = needToWriteTypeDef;
+    copy.adaptedByHash = adaptedByHash;
+    return copy;
   }
 
   public Class<?> getType() {

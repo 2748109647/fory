@@ -517,4 +517,65 @@ public class FinalFieldReplaceResolveSerializerTest extends ForyTestBase {
     assertEquals(deserializedComplex.getField2(), ImmutableList.of("x", "y", "z"));
     assertEquals(deserializedComplex.getField4(), ImmutableMap.of("key1", 111, "key2", 222));
   }
+
+  @Test(dataProvider = "enableCodegen")
+  public void testReadResolveFieldDoesNotChangeRootSerializer(boolean codegen) {
+    Fory fresh = newReadResolveFory(codegen);
+    byte[] freshHolderBytes = fresh.serialize(new ReadResolveHolder(new ReadResolveKey("field")));
+
+    Fory reused = newReadResolveFory(codegen);
+    reused.serialize(new ReadResolveKey("standalone-before"));
+    assertSame(
+        reused.getTypeResolver().getSerializer(ReadResolveKey.class).getClass(),
+        ReplaceResolveSerializer.class);
+
+    byte[] reusedHolderBytes = reused.serialize(new ReadResolveHolder(new ReadResolveKey("field")));
+    assertEquals(reusedHolderBytes, freshHolderBytes);
+    assertSame(
+        reused.getTypeResolver().getSerializer(ReadResolveKey.class).getClass(),
+        ReplaceResolveSerializer.class);
+
+    ReadResolveHolder readHolder =
+        (ReadResolveHolder) newReadResolveFory(codegen).deserialize(reusedHolderBytes);
+    assertEquals(readHolder.key.value, "field");
+    assertEquals(readHolder.secondKey.value, "second");
+
+    byte[] standaloneAfter = reused.serialize(new ReadResolveKey("standalone-after"));
+    ReadResolveKey readKey =
+        (ReadResolveKey) newReadResolveFory(codegen).deserialize(standaloneAfter);
+    assertEquals(readKey.value, "standalone-after");
+  }
+
+  private static Fory newReadResolveFory(boolean codegen) {
+    return Fory.builder()
+        .withXlang(false)
+        .requireClassRegistration(false)
+        .withCodegen(codegen)
+        .withAsyncCompilation(false)
+        .withRefTracking(true)
+        .withCompatible(false)
+        .build();
+  }
+
+  public static final class ReadResolveKey implements Serializable {
+    public final String value;
+
+    public ReadResolveKey(String value) {
+      this.value = value;
+    }
+
+    private Object readResolve() {
+      return this;
+    }
+  }
+
+  public static final class ReadResolveHolder implements Serializable {
+    public final ReadResolveKey key;
+    public final ReadResolveKey secondKey;
+
+    ReadResolveHolder(ReadResolveKey key) {
+      this.key = key;
+      this.secondKey = new ReadResolveKey("second");
+    }
+  }
 }

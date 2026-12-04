@@ -776,6 +776,10 @@ and Java serialization hooks:
 
 - `writeReplace`/`readResolve` values use replacement metadata and payloads
   owned by the replacement serializer.
+- A monomorphic final field may use a field-scoped replacement serializer to
+  omit redundant nested class metadata. This field choice does not change the
+  canonical serializer used when the same type is serialized as a standalone
+  value; generated and interpreted serializers keep the same field encoding.
 - JDK proxy and lambda replacements use their registered native type IDs.
 - Types that require Java Object Serialization compatibility may be delegated to
   serializers that reproduce the required Java semantics inside a Fory object
